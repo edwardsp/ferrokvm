@@ -1,0 +1,59 @@
+[package]
+name = "ferrokvm"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "A mock-first NanoKVM-USB desktop controller and loopback API"
+license = "MIT"
+
+[features]
+default = ["desktop", "hardware"]
+desktop = ["dep:eframe", "dep:ksni", "dep:tray-icon", "dep:num-traits"]
+hardware = ["dep:nusb", "dep:serialport", "dep:nokhwa"]
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "test-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"], optional = true }
+num-traits = { version = "0.2", optional = true }
+nusb = { version = "0.2", optional = true }
+serialport = { version = "4", default-features = false, optional = true }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", optional = true }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.21", optional = true }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev]
+debug = 1
