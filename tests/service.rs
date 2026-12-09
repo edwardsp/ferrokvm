@@ -4,7 +4,14 @@ use std::time::Duration;
 
 #[tokio::test]
 async fn mock_service_produces_frames_and_stops_cleanly() {
-    let config = Config::parse_from(["ferrokvm", "--server-only", "--port", "0"]);
+    let config = Config::parse_from([
+        "ferrokvm",
+        "--backend",
+        "mock",
+        "--server-only",
+        "--port",
+        "0",
+    ]);
     let service = Service::start(config).await.unwrap();
     let state = service.state.clone();
     let mut frames = state.frames.subscribe();

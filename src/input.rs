@@ -37,6 +37,14 @@ pub struct MouseRequest {
     pub wheel: i8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PointerReport {
+    pub x: u16,
+    pub y: u16,
+    pub buttons: u8,
+    pub wheel: i8,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub enum Modifier {
     #[serde(alias = "ctrl", alias = "Control")]

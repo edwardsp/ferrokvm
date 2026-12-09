@@ -9,6 +9,11 @@ pub const INSET: i8 = 16;
 pub const CONTROL_HEIGHT: f32 = 32.0;
 pub const CAPTURE_WIDTH: f32 = 136.0;
 pub const COMPACT_WIDTH: f32 = 720.0;
+pub const SETUP_WIDTH: f32 = 1008.0;
+pub const SETUP_COLUMNS: f32 = 880.0;
+pub const SETUP_TOP: f32 = 64.0;
+pub const SECTION_GAP: f32 = 24.0;
+pub const SETUP_TITLE: f32 = 32.0;
 pub const HEADING: f32 = 22.0;
 pub const BODY: f32 = 14.0;
 pub const SMALL: f32 = 12.0;
@@ -76,6 +81,36 @@ pub fn panel() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(INSET, 12))
 }
 
+pub fn setup_content(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width().min(SETUP_WIDTH);
+    let offset = (ui.available_width() - width) / 2.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(offset);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                ui.set_width(width);
+                content(ui);
+            },
+        );
+    });
+}
+
+#[cfg(feature = "hardware")]
+pub fn setup_section(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::NONE
+        .fill(SURFACE)
+        .corner_radius(RADIUS)
+        .inner_margin(INSET)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        });
+}
+
 pub fn badge(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     egui::Frame::NONE
         .fill(RAISED)
@@ -84,25 +119,4 @@ pub fn badge(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         .show(ui, |ui| {
             ui.label(egui::RichText::new(text).monospace().color(color));
         });
-}
-
-pub fn icon_rgba() -> Vec<u8> {
-    let mut pixels = Vec::with_capacity(32 * 32 * 4);
-    for row in 0..32 {
-        for column in 0..32 {
-            let monitor = (4..28).contains(&column) && (5..23).contains(&row);
-            let screen = (7..25).contains(&column) && (8..20).contains(&row);
-            let stand = (14..18).contains(&column) && (23..27).contains(&row);
-            let base = (10..22).contains(&column) && row == 27;
-            let color = if screen {
-                [47, 67, 78, 255]
-            } else if monitor || stand || base {
-                [224, 232, 236, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            pixels.extend_from_slice(&color);
-        }
-    }
-    pixels
 }

@@ -163,5 +163,5 @@ fn usage(key: Key) -> Option<u8> {
 
 pub fn release_label() -> String {
     ModifierNames::NAMES.format(&Modifiers::CTRL.plus(Modifiers::ALT), false)
-        + "+Escape releases input"
+        + "+Escape releases; Ctrl+Alt+L toggles retention"
 }

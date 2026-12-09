@@ -27,6 +27,7 @@ pub(crate) async fn run<T: Transport>(
     state: AppState,
 ) -> anyhow::Result<()> {
     let mut failure = None;
+    let mut mouse_buttons = 0;
     loop {
         let command = tokio::select! {
             biased;
@@ -36,18 +37,35 @@ pub(crate) async fn run<T: Transport>(
         if command.reply.is_closed() {
             continue;
         }
+        if command.jiggler && mouse_buttons != 0 {
+            if command.reply.send(Ok(())).is_err() {
+                tracing::debug!("keep-awake caller disconnected while dragging");
+            }
+            continue;
+        }
         let result = tokio::task::spawn_blocking(move || {
             let mut sent = 0_u64;
             let result = send_batch(&mut transport, &command, &mut sent);
-            (transport, command.reply, result, sent)
+            for packet in command
+                .packets
+                .iter()
+                .take(usize::try_from(sent).unwrap_or(usize::MAX))
+            {
+                if let Some(buttons) = packet.mouse_buttons() {
+                    mouse_buttons = buttons;
+                }
+            }
+            (transport, command.reply, result, sent, mouse_buttons)
         })
         .await?;
         transport = result.0;
-        let (_, reply, outcome, sent) = result;
+        let (_, reply, outcome, sent, buttons) = result;
+        mouse_buttons = buttons;
         let failed = outcome.is_err();
         state.status.send_modify(|status| {
             status.sent_packets = status.sent_packets.saturating_add(sent);
             status.last_error = outcome.as_ref().err().map(ToString::to_string);
+            status.mouse_buttons = mouse_buttons;
             if !failed {
                 status.completed_commands = status.completed_commands.saturating_add(1);
             }

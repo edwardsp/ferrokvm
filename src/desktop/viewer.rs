@@ -92,10 +92,7 @@ impl Viewer {
         let available = ui.available_size();
         let source = texture.size_vec2();
         let scale = (available.x / source.x).min(available.y / source.y);
-        let size = match view {
-            View::Full => source * scale,
-            View::Minimal => available,
-        };
+        let size = source * scale;
         let canvas = ui.allocate_rect(ui.available_rect_before_wrap(), egui::Sense::hover());
         let rect = egui::Rect::from_center_size(canvas.rect.center(), size);
         if view == View::Full {
@@ -109,10 +106,89 @@ impl Viewer {
         ui.put(
             rect,
             egui::Image::new(texture)
-                .maintain_aspect_ratio(view == View::Full)
+                .maintain_aspect_ratio(true)
                 .fit_to_exact_size(size)
                 .sense(egui::Sense::hover()),
         );
         Ok(Some(rect))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::controls;
+
+    #[test]
+    fn both_views_center_aspect_fit_for_landscape_portrait_and_matching_frames() {
+        for view in [View::Full, View::Minimal] {
+            for (dimensions, expected) in [
+                (
+                    [4, 2],
+                    egui::Rect::from_min_max(egui::pos2(0.0, 100.0), egui::pos2(800.0, 500.0)),
+                ),
+                (
+                    [2, 4],
+                    egui::Rect::from_min_max(egui::pos2(250.0, 0.0), egui::pos2(550.0, 600.0)),
+                ),
+                (
+                    [4, 3],
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(800.0, 600.0)),
+                ),
+            ] {
+                let ctx = egui::Context::default();
+                ctx.tessellation_options_mut(|options| options.feathering = false);
+                let [width, height] = dimensions;
+                let frame = Frame {
+                    width,
+                    height,
+                    rgb: vec![180; usize::try_from(width * height * 3).unwrap()],
+                    jpeg: Vec::new(),
+                    sequence: 1,
+                };
+                let mut viewer = Viewer::default();
+                let mut rect = None;
+
+                let output = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(800.0, 600.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(ctx, |ui| {
+                                rect = viewer.show_view(ui, Some(&frame), view).unwrap();
+                            });
+                    },
+                );
+
+                let rect = rect.unwrap();
+                assert_eq!(rect, expected, "{view:?}: {dimensions:?}");
+                let meshes = ctx.tessellate(output.shapes, output.pixels_per_point);
+                assert!(meshes.iter().any(|shape| matches!(&shape.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() && mesh.calc_bounds().intersect(shape.clip_rect) == expected)), "{view:?}: {dimensions:?}");
+                for (position, coordinates) in [
+                    (rect.left_top(), (0, 0)),
+                    (rect.center(), (2048, 2048)),
+                    (rect.right_bottom(), (4095, 4095)),
+                ] {
+                    let request = controls::pointer(rect, position).unwrap();
+                    assert_eq!((request.x, request.y), coordinates);
+                }
+                for position in [
+                    egui::pos2(0.0, 300.0),
+                    egui::pos2(800.0, 300.0),
+                    egui::pos2(400.0, 0.0),
+                    egui::pos2(400.0, 600.0),
+                ] {
+                    if !expected.contains(position) {
+                        assert!(controls::pointer(rect, position).is_none());
+                    }
+                }
+            }
+        }
     }
 }

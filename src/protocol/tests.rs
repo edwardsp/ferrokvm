@@ -2,6 +2,31 @@ use super::*;
 use crate::input::{Modifier, MouseButton};
 
 #[test]
+fn pointer_reports_preserve_button_hold_until_explicit_release() {
+    let packets: Vec<_> = [(100, 1), (200, 1), (300, 0)]
+        .into_iter()
+        .map(|(x, buttons)| {
+            pointer_report(crate::input::PointerReport {
+                x,
+                y: 200,
+                buttons,
+                wheel: 0,
+            })
+            .unwrap()
+        })
+        .collect();
+    assert_eq!(packets.len(), 3);
+    assert_eq!(
+        packets
+            .iter()
+            .map(Packet::mouse_buttons)
+            .collect::<Vec<_>>(),
+        [Some(1), Some(1), Some(0)]
+    );
+    assert_eq!(&packets[1].bytes()[5..12], &[2, 1, 200, 0, 200, 0, 0]);
+}
+
+#[test]
 fn keyboard_encodes_shift_and_release() {
     let request = KeyboardRequest {
         text: "A".into(),

@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use super::{interaction::Mode, keyboard, theme, tray, Desktop};
+use super::{interaction::Mode, keyboard, theme, Desktop};
 
 impl Desktop {
     pub(super) fn toolbar(&mut self, ctx: &egui::Context) {
@@ -10,15 +10,12 @@ impl Desktop {
                 theme::badge(ui, if self.state.backend == "mock" { "MOCK" } else { "HARDWARE" },
                     if self.state.backend == "mock" { theme::ACCENT } else { theme::WARNING });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Quit").clicked() { self.window.quit(&self.state); }
-                    if ui.button("Minimal view").on_hover_text("Video only, edge to edge. Ctrl+Alt+M restores full controls or switches back to minimal.").clicked() {
-                        self.toggle_view(ctx);
-                    }
-                    let available = matches!(self.tray_status(), tray::Status::Ready);
-                    if ui.add_enabled(available, egui::Button::new("Hide to tray"))
-                        .on_disabled_hover_text("A working system tray is required to hide the window.").clicked() {
+                    if ui.button("Quit").clicked() {
                         self.input.release(ctx);
-                        self.window.show(false);
+                        self.window.quit(&self.state);
+                    }
+                    if ui.button("Minimal view").on_hover_text("Video only, centered and scaled to fit without changing proportions. Ctrl+Alt+M restores full controls or switches back to minimal.").clicked() {
+                        self.toggle_view(ctx);
                     }
                 });
             });
@@ -33,15 +30,31 @@ impl Desktop {
                 let capture_label = if keeping { "Release input" } else { "Keep keyboard/mouse" };
                 if ui.add(egui::Button::new(egui::RichText::new(capture_label).strong()
                     .color(theme::ACCENT)).selected(keeping).corner_radius(theme::RADIUS).min_size(egui::vec2(theme::CAPTURE_WIDTH, theme::CONTROL_HEIGHT)))
-                    .on_hover_text("Optional: request cursor confinement to this window and keep video keyboard focus. OS shortcuts and app switching remain OS-owned; confinement support depends on the window system. Ctrl+Alt+Escape releases. Focus loss, hide, minimize, and view changes also release. Discrete pulses only; no held keys or dragging.").clicked() {
+                    .on_hover_text("Ctrl+Alt+L toggles retention in either view. Optional cursor confinement; OS shortcuts stay local. Ctrl+Alt+Escape, focus loss, minimize, and close release input. View changes retain your selection but end dragging. Mouse dragging is supported; keys use discrete pulses.").clicked() {
                     self.input.toggle_keep(ctx);
                 }
                 let mut awake = *self.state.jiggler.borrow();
                 let label = if awake { "Keep awake: on" } else { "Keep awake: off" };
                 if ui.add(egui::Button::new(label).selected(awake).corner_radius(theme::RADIUS))
-                    .on_hover_text("Periodically sends a balanced mouse movement, even while the window is hidden.").clicked() {
+                    .on_hover_text("Periodically sends a balanced mouse movement, even while the window is minimized.").clicked() {
                     awake = !awake;
                     self.state.jiggler.send_replace(awake);
+                }
+                let remote_on = self.remote.is_some();
+                if ui.add(egui::Button::new(if remote_on { "Remote control: on" } else { "Remote control: off" })
+                    .selected(remote_on).corner_radius(theme::RADIUS))
+                    .on_hover_text("Opens a loopback-only API port attached to this session so an agent can capture frames and send input to the connected machine. Your local mouse and keyboard are never moved.").clicked() {
+                    self.toggle_remote();
+                }
+                match &self.remote {
+                    Some(remote) => {
+                        ui.label(egui::RichText::new(format!("http://{}/api/v1", remote.address)).monospace().small().color(theme::ACCENT));
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("Port").small().color(theme::MUTED));
+                        ui.add(egui::DragValue::new(&mut self.remote_port).range(0..=u16::MAX))
+                            .on_hover_text("0 picks any free port.");
+                    }
                 }
                 ui.label(egui::RichText::new(if keeping { "Retention requested" } else { "Click video to type; move out freely" })
                     .small().color(if keeping { theme::ACCENT } else { theme::MUTED }));
@@ -55,12 +68,7 @@ impl Desktop {
             .frame(theme::panel())
             .show(ctx, |ui| {
                 let show_dimensions = ui.available_width() >= theme::COMPACT_WIDTH;
-                let layout = if show_dimensions {
-                    egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)
-                } else {
-                    egui::Layout::top_down(egui::Align::Min)
-                };
-                ui.with_layout(layout, |ui| {
+                let status_line = |ui: &mut egui::Ui| {
                     ui.colored_label(
                         if self.input.focused {
                             theme::ACCENT
@@ -78,9 +86,6 @@ impl Desktop {
                             .small()
                             .color(theme::MUTED),
                     );
-                    if show_dimensions {
-                        ui.separator();
-                    }
                     ui.label(
                         egui::RichText::new(keyboard::release_label())
                             .small()
@@ -95,19 +100,11 @@ impl Desktop {
                             );
                         }
                     }
-                });
-                match self.tray_status() {
-                    tray::Status::Failed(error) => {
-                        notice(ui, "System tray unavailable", &error);
-                    }
-                    tray::Status::Starting => {
-                        ui.label(
-                            egui::RichText::new("Connecting system tray...")
-                                .small()
-                                .color(theme::MUTED),
-                        );
-                    }
-                    tray::Status::Ready => {}
+                };
+                if show_dimensions {
+                    ui.horizontal_wrapped(status_line);
+                } else {
+                    ui.vertical(status_line);
                 }
                 if let Some(error) = &self.error {
                     let mut dismiss = false;
@@ -119,13 +116,14 @@ impl Desktop {
                             ui.horizontal(|ui| {
                                 ui.colored_label(theme::ERROR, "Console error");
                                 dismiss = ui.small_button("Dismiss").clicked();
-                            });
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(error).small().color(theme::TEXT),
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(error).small().color(theme::TEXT),
+                                    )
+                                    .truncate(),
                                 )
-                                .wrap(),
-                            );
+                                .on_hover_text(error);
+                            });
                         });
                     if dismiss {
                         self.error = None;
@@ -133,16 +131,4 @@ impl Desktop {
                 }
             });
     }
-}
-
-fn notice(ui: &mut egui::Ui, title: &str, detail: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new(title).small().color(theme::WARNING))
-            .on_hover_text(detail);
-        ui.label(
-            egui::RichText::new("Closing the window quits the app.")
-                .small()
-                .color(theme::MUTED),
-        );
-    });
 }

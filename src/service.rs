@@ -1,31 +1,37 @@
 use crate::{
-    api,
     config::{Backend, Config},
-    frame, jiggler,
+    frame, jiggler, remote,
     state::AppState,
     worker::{self, MockTransport},
 };
-use anyhow::Context;
-use std::{
-    net::{Ipv4Addr, SocketAddr},
-    time::Duration,
-};
-use tokio::{net::TcpListener, task::JoinSet};
+use std::{net::SocketAddr, time::Duration};
+use tokio::task::JoinSet;
 
 pub struct Service {
     pub state: AppState,
-    pub address: SocketAddr,
+    pub address: Option<SocketAddr>,
     tasks: JoinSet<anyhow::Result<()>>,
 }
 
 impl Service {
     pub async fn start(config: Config) -> anyhow::Result<Self> {
         config.validate()?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
-            .await
-            .context("binding loopback API")?;
-        let address = listener.local_addr()?;
+        anyhow::ensure!(
+            config.backend != Backend::Select,
+            "select devices before starting services"
+        );
+        let listener = config
+            .server_only
+            .then(|| remote::bind(config.port))
+            .transpose()?;
+        let address = listener
+            .as_ref()
+            .map(std::net::TcpListener::local_addr)
+            .transpose()?;
         let (state, commands) = AppState::new(match config.backend {
+            Backend::Select => {
+                return Err(anyhow::anyhow!("select devices before starting services"))
+            }
             Backend::Mock => "mock",
             Backend::Hardware => "hardware",
         });
@@ -35,6 +41,7 @@ impl Service {
             Duration::from_secs(config.jiggler_interval),
         ));
         match config.backend {
+            Backend::Select => anyhow::bail!("select devices before starting services"),
             Backend::Mock => {
                 tasks.spawn(worker::run(MockTransport, commands, state.clone()));
                 tasks.spawn(frame::mock_frames(
@@ -54,15 +61,14 @@ impl Service {
                 anyhow::bail!("hardware feature is disabled");
             }
         }
-        let stop = state.shutdown.clone();
-        let app = api::router(state.clone());
-        tasks.spawn(async move {
-            axum::serve(listener, app)
-                .with_graceful_shutdown(stop.cancelled_owned())
-                .await?;
-            Ok(())
-        });
-        tracing::info!(%address, backend = state.backend, "ferrokvm started");
+        if let Some(listener) = listener {
+            tasks.spawn(remote::serve(
+                listener,
+                state.clone(),
+                state.shutdown.clone(),
+            ));
+        }
+        tracing::info!(?address, backend = state.backend, "ferrokvm started");
         Ok(Self {
             state,
             address,
@@ -134,6 +140,13 @@ async fn shutdown_signal() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
+
+    #[tokio::test]
+    async fn selection_backend_cannot_start_device_services() {
+        let config = Config::parse_from(["ferrokvm"]);
+        assert!(Service::start(config).await.is_err());
+    }
 
     #[tokio::test]
     async fn shutdown_drains_cleanup_even_when_another_task_fails() {
@@ -150,7 +163,7 @@ mod tests {
         });
         let service = Service {
             state,
-            address: (Ipv4Addr::LOCALHOST, 0).into(),
+            address: None,
             tasks,
         };
         assert!(service.wait().await.is_err());

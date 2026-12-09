@@ -1,6 +1,6 @@
 use crate::{
     error::ControlError,
-    input::{KeyboardRequest, MouseMode, MouseRequest},
+    input::{KeyboardRequest, MouseMode, MouseRequest, PointerReport},
 };
 
 mod keyboard;
@@ -27,6 +27,35 @@ impl Packet {
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }
+
+    pub(crate) fn mouse_buttons(&self) -> Option<u8> {
+        match self.0.get(3) {
+            Some(0x04 | 0x05) => self.0.get(6).copied(),
+            _ => None,
+        }
+    }
+}
+
+pub fn pointer_report(report: PointerReport) -> Result<Packet, ControlError> {
+    if report.x > 4095 || report.y > 4095 || report.buttons > 7 || report.wheel == i8::MIN {
+        return Err(ControlError::Invalid(
+            "invalid absolute pointer report".into(),
+        ));
+    }
+    let [xl, xh] = report.x.to_le_bytes();
+    let [yl, yh] = report.y.to_le_bytes();
+    Ok(Packet::new(
+        0x04,
+        &[
+            2,
+            report.buttons,
+            xl,
+            xh,
+            yl,
+            yh,
+            report.wheel.to_le_bytes()[0],
+        ],
+    ))
 }
 
 pub fn release_keyboard() -> Packet {

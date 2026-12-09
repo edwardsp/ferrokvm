@@ -8,8 +8,8 @@ license = "MIT"
 
 [features]
 default = ["desktop", "hardware"]
-desktop = ["dep:eframe", "dep:ksni", "dep:tray-icon", "dep:num-traits"]
-hardware = ["dep:nusb", "dep:serialport", "dep:nokhwa"]
+desktop = ["dep:eframe", "dep:num-traits"]
+hardware = ["dep:nusb", "dep:serialport", "dep:nokhwa", "dep:v4l"]
 
 [dependencies]
 anyhow = "1"
@@ -30,10 +30,7 @@ serialport = { version = "4", default-features = false, optional = true }
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3", optional = true }
-
-[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-tray-icon = { version = "0.21", optional = true }
+v4l = { version = "0.14", optional = true }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
@@ -57,3 +54,7 @@ strip = true
 
 [profile.dev]
 debug = 1
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3

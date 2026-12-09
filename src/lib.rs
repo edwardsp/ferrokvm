@@ -11,6 +11,7 @@ pub mod hardware;
 pub mod input;
 pub mod jiggler;
 pub mod protocol;
+pub mod remote;
 pub mod service;
 pub mod state;
 pub mod worker;

@@ -1,53 +1,79 @@
+use std::{sync::Arc, time::Duration};
+
 use eframe::egui;
 use num_traits::ToPrimitive;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
+use super::queue::Queue;
 use crate::{
-    input::{KeyboardRequest, MouseButton, MouseMode, MouseRequest},
+    input::{KeyboardRequest, PointerReport},
     state::AppState,
 };
 
+#[derive(Debug)]
 pub enum Command {
-    Mouse(MouseRequest),
+    Pointer(PointerReport),
+    Motion(PointerReport),
     Keyboard(KeyboardRequest),
+    Reset(PointerReport),
 }
 
 pub struct Controls {
-    sender: mpsc::Sender<Command>,
+    pub queue: Arc<Queue>,
     pub errors: watch::Receiver<Option<String>>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Controls {
     pub fn new(state: AppState, runtime: &tokio::runtime::Handle) -> Self {
-        let (sender, mut receiver) = mpsc::channel(128);
+        let queue = Arc::new(Queue::default());
+        let pending = Arc::clone(&queue);
         let (errors, error_receiver) = watch::channel(None);
         let task = runtime.spawn(async move {
             loop {
                 tokio::select! {
                     () = state.shutdown.cancelled() => break,
-                    command = receiver.recv() => {
-                        let result = match command {
-                            Some(Command::Mouse(request)) => state.mouse(request).await,
-                            Some(Command::Keyboard(request)) => state.keyboard(request).await,
-                            None => break,
-                        };
-                        if let Err(error) = result { errors.send_replace(Some(error.to_string())); }
+                    () = pending.wake.notified() => {}
+                }
+                while let Some(command) = pending.pop() {
+                    let reset = matches!(command, Command::Reset(_));
+                    let result = match command {
+                        Command::Pointer(report) | Command::Motion(report) => {
+                            state.pointer_report(report).await
+                        }
+                        Command::Keyboard(request) => state.keyboard(request).await,
+                        Command::Reset(report) => {
+                            let pointer = state.pointer_report(report).await;
+                            let keys = state
+                                .dispatch(vec![crate::protocol::release_keyboard()], Duration::ZERO)
+                                .await;
+                            pointer.and(keys)
+                        }
+                    };
+                    match result {
+                        Ok(()) if reset => pending.resume(),
+                        Ok(()) => {}
+                        Err(error) => {
+                            errors.send_replace(Some(error.to_string()));
+                            if reset {
+                                state.shutdown.cancel();
+                                return;
+                            }
+                            pending.reset();
+                        }
                     }
                 }
             }
         });
         Self {
-            sender,
+            queue,
             errors: error_receiver,
             task,
         }
     }
 
     pub fn send(&self, command: Command) -> Result<(), String> {
-        self.sender
-            .try_send(command)
-            .map_err(|error| format!("Input queue unavailable: {error}"))
+        self.queue.push(command)
     }
 }
 
@@ -57,57 +83,18 @@ impl Drop for Controls {
     }
 }
 
-pub fn pointer(rect: egui::Rect, position: egui::Pos2) -> Option<MouseRequest> {
+pub fn pointer(rect: egui::Rect, position: egui::Pos2) -> Option<PointerReport> {
     if !rect.contains(position) || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return None;
     }
-    Some(MouseRequest {
+    Some(PointerReport {
         x: (((position.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * 4095.0)
             .round()
-            .to_i32()?,
+            .to_u16()?,
         y: (((position.y - rect.top()) / rect.height()).clamp(0.0, 1.0) * 4095.0)
             .round()
-            .to_i32()?,
-        mode: MouseMode::Absolute,
-        click: None,
+            .to_u16()?,
+        buttons: 0,
         wheel: 0,
     })
-}
-
-pub fn mouse_events(
-    events: &[egui::Event],
-    rect: egui::Rect,
-    hover: Option<egui::Pos2>,
-) -> Vec<Command> {
-    let mut commands = Vec::new();
-    for event in events {
-        let request = match event {
-            egui::Event::PointerMoved(position) => pointer(rect, *position),
-            egui::Event::PointerButton {
-                pos,
-                button,
-                pressed: true,
-                ..
-            } => pointer(rect, *pos).and_then(|mut request| {
-                request.click = Some(match button {
-                    egui::PointerButton::Primary => MouseButton::Left,
-                    egui::PointerButton::Secondary => MouseButton::Right,
-                    egui::PointerButton::Middle => MouseButton::Middle,
-                    egui::PointerButton::Extra1 | egui::PointerButton::Extra2 => return None,
-                });
-                Some(request)
-            }),
-            egui::Event::MouseWheel { delta, .. } if delta.y.abs() > f32::EPSILON => hover
-                .and_then(|position| pointer(rect, position))
-                .map(|mut request| {
-                    request.wheel = if delta.y > 0.0 { 1 } else { -1 };
-                    request
-                }),
-            _ => None,
-        };
-        if let Some(request) = request {
-            commands.push(Command::Mouse(request));
-        }
-    }
-    commands
 }

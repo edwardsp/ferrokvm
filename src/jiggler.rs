@@ -27,7 +27,7 @@ pub async fn run(state: AppState, period: Duration) -> anyhow::Result<()> {
                     let request = MouseRequest { x: 1, y: 0, mode: MouseMode::Relative, click: None, wheel: 0 };
                     let mut packets = protocol::mouse(&request)?;
                     packets.extend(protocol::mouse(&MouseRequest { x: -1, ..request })?);
-                    if let Err(error) = state.dispatch(packets, Duration::from_millis(100)).await {
+                    if let Err(error) = state.jiggle(packets).await {
                         tracing::warn!(%error, "keep-awake stopped");
                         state.jiggler.send_replace(false);
                         break;

@@ -9,7 +9,11 @@ use nusb::MaybeFuture;
 use std::{io::Write, time::Duration};
 
 mod capture;
+mod devices;
+mod modes;
 pub use capture::capture;
+pub use devices::{list_connection_devices, ConnectionDevices, SerialDevice, VideoDevice};
+pub use modes::{list_video_modes, VideoMode, VideoModes};
 
 pub struct SerialTransport {
     port: Box<dyn serialport::SerialPort>,

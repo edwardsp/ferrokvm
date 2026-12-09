@@ -39,7 +39,6 @@ async fn toolbar_toggles_shared_awake_state_without_forwarding_click() {
         state.clone(),
         tokio::runtime::Handle::current(),
         ctx.clone(),
-        false,
     );
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, theme::MIN_WINDOW.into());
     let _warmup = ctx.run(
@@ -103,7 +102,7 @@ async fn desktop_keeps_video_inside_small_window_with_error() {
         jpeg: Vec::new(),
         sequence: 1,
     })));
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     desktop.error =
         Some("Input transport stopped. Release capture and restart the console.".into());
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, theme::MIN_WINDOW.into());
@@ -157,7 +156,7 @@ fn find_text(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
 async fn minimal_button_enters_video_only_without_forwarding_click() {
     let ctx = egui::Context::default();
     let (state, mut backend) = AppState::new("mock");
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, theme::WINDOW.into());
     let _warmup = ctx.run(
         egui::RawInput {
@@ -209,7 +208,7 @@ async fn compact_status_text_stays_inside_window_without_overlap() {
         jpeg: Vec::new(),
         sequence: 452,
     })));
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, theme::MIN_WINDOW.into());
     for mode in [
         super::interaction::Mode::Normal,

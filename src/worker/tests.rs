@@ -11,6 +11,38 @@ impl Transport for Recorder {
 }
 
 #[tokio::test]
+async fn keep_awake_does_not_release_mouse_during_drag() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let (state, commands) = AppState::new("mock");
+    let task = tokio::spawn(run(Recorder(Arc::clone(&records)), commands, state.clone()));
+    state
+        .pointer_report(crate::input::PointerReport {
+            x: 100,
+            y: 100,
+            buttons: 1,
+            wheel: 0,
+        })
+        .await
+        .unwrap();
+    state.jiggle(vec![protocol::release_mouse()]).await.unwrap();
+    assert_eq!(records.lock().unwrap().len(), 1);
+    assert_eq!(state.status.borrow().mouse_buttons, 1);
+    state
+        .pointer_report(crate::input::PointerReport {
+            x: 200,
+            y: 100,
+            buttons: 0,
+            wheel: 0,
+        })
+        .await
+        .unwrap();
+    state.jiggle(vec![protocol::release_mouse()]).await.unwrap();
+    assert_eq!(records.lock().unwrap().len(), 3);
+    state.shutdown.cancel();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn worker_preserves_batches_and_releases_on_shutdown() {
     let records = Arc::new(Mutex::new(Vec::new()));
     let (state, commands) = AppState::new("mock");
@@ -59,6 +91,7 @@ async fn dropped_caller_does_not_send_queued_input() {
         .send(Command {
             packets: vec![protocol::release_keyboard()],
             pause: Duration::ZERO,
+            jiggler: false,
             reply,
         })
         .await

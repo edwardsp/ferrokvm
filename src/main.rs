@@ -1,5 +1,8 @@
 use clap::Parser;
-use ferrokvm::{config::Config, service::Service};
+use ferrokvm::{
+    config::{Backend, Config},
+    service::Service,
+};
 use std::time::Duration;
 
 fn main() -> anyhow::Result<()> {
@@ -18,10 +21,20 @@ fn main() -> anyhow::Result<()> {
         anyhow::bail!("rebuild with --features hardware for discovery");
     }
     let server_only = config.server_only;
-    let headless = config.headless;
+    let remote_port = config.port;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    if config.backend == Backend::Select {
+        #[cfg(feature = "desktop")]
+        {
+            let result = ferrokvm::desktop::run_launcher(config, runtime.handle().clone());
+            runtime.shutdown_timeout(Duration::from_secs(2));
+            return result;
+        }
+        #[cfg(not(feature = "desktop"))]
+        anyhow::bail!("device selection requires the desktop feature");
+    }
     let service = runtime.block_on(Service::start(config))?;
     let state = service.state.clone();
     let task = runtime.spawn(service.wait());
@@ -30,11 +43,10 @@ fn main() -> anyhow::Result<()> {
     } else {
         #[cfg(feature = "desktop")]
         {
-            ferrokvm::desktop::run(state.clone(), runtime.handle().clone(), headless)
+            ferrokvm::desktop::run(state.clone(), runtime.handle().clone(), remote_port)
         }
         #[cfg(not(feature = "desktop"))]
         {
-            let _headless = headless;
             anyhow::bail!("desktop feature is disabled")
         }
     };

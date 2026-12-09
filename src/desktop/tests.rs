@@ -3,7 +3,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Event, Key, Modifiers};
 
 use super::{controls, keyboard, theme, viewer::Viewer, Desktop};
-use crate::{frame::Frame, input::MouseButton, state::AppState};
+use crate::{frame::Frame, state::AppState};
 
 fn key(key: Key, modifiers: Modifiers) -> Event {
     Event::Key {
@@ -64,7 +64,7 @@ fn pointer_maps_displayed_image_and_rejects_letterbox() {
 }
 
 #[test]
-fn click_and_wheel_are_single_pulse_requests() {
+fn click_edges_and_wheel_are_held_pointer_reports() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0));
     let events = [
         Event::PointerButton {
@@ -85,12 +85,17 @@ fn click_and_wheel_are_single_pulse_requests() {
             modifiers: Modifiers::NONE,
         },
     ];
-    let commands = controls::mouse_events(&events, rect, Some(rect.center()));
-    assert_eq!(commands.len(), 2);
+    let mut pointer = super::pointer::Pointer::default();
+    let commands: Vec<_> = events
+        .iter()
+        .filter_map(|event| pointer.event(event, rect, Some(rect.center())))
+        .collect();
+    assert_eq!(commands.len(), 3);
+    assert!(matches!(&commands[0], controls::Command::Pointer(report) if report.buttons == 2));
+    assert!(matches!(&commands[1], controls::Command::Pointer(report) if report.buttons == 0));
     assert!(
-        matches!(&commands[0], controls::Command::Mouse(request) if matches!(request.click, Some(MouseButton::Right)))
+        matches!(&commands[2], controls::Command::Pointer(report) if report.wheel == -1 && report.buttons == 0)
     );
-    assert!(matches!(&commands[1], controls::Command::Mouse(request) if request.wheel == -1));
 }
 
 #[test]
@@ -150,7 +155,7 @@ async fn desktop_draws_without_display_and_sends_nothing_before_video_focus() {
         jpeg: Vec::new(),
         sequence: 1,
     })));
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     let output = ctx.run(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -173,7 +178,7 @@ async fn capture_releases_when_focus_is_lost() {
     use eframe::App;
     let ctx = egui::Context::default();
     let (state, _commands) = AppState::new("mock");
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     desktop.input.toggle_keep(&ctx);
     let mut input = egui::RawInput {
         focused: false,
@@ -190,7 +195,7 @@ async fn captured_special_keys_do_not_reach_local_widgets() {
     use eframe::App;
     let ctx = egui::Context::default();
     let (state, _commands) = AppState::new("mock");
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     desktop.input.toggle_keep(&ctx);
     let mut input = egui::RawInput {
         focused: true,
@@ -202,7 +207,7 @@ async fn captured_special_keys_do_not_reach_local_widgets() {
     let mut commands = Vec::new();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0));
     let _output = ctx.run(input, |ctx| {
-        commands = desktop.input.forward(ctx, Some(rect), true)
+        commands = desktop.input.forward(ctx, Some(rect))
     });
     assert!(
         matches!(commands.as_slice(), [controls::Command::Keyboard(request)] if request.keys == [0x2b])

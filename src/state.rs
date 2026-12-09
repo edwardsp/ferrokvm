@@ -1,7 +1,7 @@
 use crate::{
     error::ControlError,
     frame::Frame,
-    input::{KeyboardRequest, MouseRequest},
+    input::{KeyboardRequest, MouseRequest, PointerReport},
     protocol::{self, Packet},
 };
 use std::{sync::Arc, time::Duration};
@@ -32,6 +32,7 @@ mod tests {
                 .try_send(Command {
                     packets: vec![],
                     pause: Duration::ZERO,
+                    jiggler: false,
                     reply,
                 })
                 .unwrap();
@@ -58,11 +59,13 @@ pub struct ControllerStatus {
     pub completed_commands: u64,
     pub sent_packets: u64,
     pub last_error: Option<String>,
+    pub mouse_buttons: u8,
 }
 
 pub(crate) struct Command {
     pub packets: Vec<Packet>,
     pub pause: Duration,
+    pub jiggler: bool,
     pub reply: oneshot::Sender<Result<(), ControlError>>,
 }
 
@@ -92,19 +95,43 @@ impl AppState {
             .await
     }
 
+    pub async fn pointer_report(&self, report: PointerReport) -> Result<(), ControlError> {
+        self.dispatch(vec![protocol::pointer_report(report)?], Duration::ZERO)
+            .await
+    }
+
+    pub(crate) async fn jiggle(&self, packets: Vec<Packet>) -> Result<(), ControlError> {
+        self.enqueue(CommandSpec {
+            packets,
+            pause: Duration::from_millis(100),
+            jiggler: true,
+        })
+        .await
+    }
+
     pub(crate) async fn dispatch(
         &self,
         packets: Vec<Packet>,
         pause: Duration,
     ) -> Result<(), ControlError> {
+        self.enqueue(CommandSpec {
+            packets,
+            pause,
+            jiggler: false,
+        })
+        .await
+    }
+
+    async fn enqueue(&self, spec: CommandSpec) -> Result<(), ControlError> {
         if self.shutdown.is_cancelled() {
             return Err(ControlError::Stopped);
         }
         let (reply, response) = oneshot::channel();
         self.commands
             .try_send(Command {
-                packets,
-                pause,
+                packets: spec.packets,
+                pause: spec.pause,
+                jiggler: spec.jiggler,
                 reply,
             })
             .map_err(|error| match error {
@@ -113,4 +140,10 @@ impl AppState {
             })?;
         response.await.map_err(|_| ControlError::Stopped)?
     }
+}
+
+struct CommandSpec {
+    packets: Vec<Packet>,
+    pause: Duration,
+    jiggler: bool,
 }

@@ -1,30 +1,48 @@
 # ferrokvm
 
-Rust 2021 desktop viewer, tray controller and loopback REST API for NanoKVM-USB.
-**Mock mode is the default. No USB enumeration, serial port opening or camera access
-occurs in mock mode.** Keep-awake starts disabled.
+Rust 2021 desktop viewer and loopback REST API for NanoKVM-USB.
+**Normal launch opens a connection chooser.** No device is opened until you choose
+it and click Connect. Explicit mock mode never enumerates or opens hardware.
+Keep-awake starts disabled.
 
 ## Run safely
 
 ```sh
-cargo run                         # desktop + tray + API, generated test-pattern video
-cargo run -- --headless           # initially hidden, tray + API; needs a desktop session
-cargo run -- --server-only        # API only, no display or tray required
-cargo run -- --server-only --port 8081 --jiggler-interval 30
+cargo run                         # choose USB/serial control and video in the GUI
+cargo run -- --backend mock       # generated test-pattern video, no hardware
+cargo run -- --backend mock --server-only --port 8081 --jiggler-interval 30
 ```
 
-`FERROKVM_PORT` also sets the port. The server always binds `127.0.0.1`; port `0`
-selects a free port, printed in the startup log. `RUST_LOG=ferrokvm=debug` enables
+The API port defaults to **28080**; `--port` or `FERROKVM_PORT` changes it. The server
+always binds `127.0.0.1`; port `0` selects a free port, printed in the startup log.
+With `--server-only` the API opens at startup. In the desktop window it stays closed
+until you press **Remote control** (see below). `RUST_LOG=ferrokvm=debug` enables
 diagnostics. `--help` lists options.
+
+In the connection chooser, click **Refresh devices**, select the **USB/serial
+control** port and **video capture** device, then load that video's supported modes
+and choose resolution, frame rate, and pixel format before **Connect**. Refresh enumerates
+devices; loading modes opens the selected video node to query capabilities (stop
+other capture clients first), but does not stream. On Linux this query does not
+change the active format; other platforms may negotiate an initial format.
+Connect opens the chosen devices. The remote-control port can be set under Advanced
+before connecting (use `0` to choose a free port). Discovery and connection failures are
+shown in the window. Explicit hardware CLI arguments still bypass the chooser.
+
+Connect stays visible below the scrolling settings, with the exact missing
+prerequisite when disabled. Changing FPS preserves a compatible encoding; choosing
+a resolution retains valid choices or selects advertised dependent values. A sole
+device is selected after Refresh, but mode inspection and connection remain explicit.
 
 ### Window and input modes
 
-**Minimal view** shows only video, edge to edge: no app toolbar, status bar,
+**Minimal view** shows only video: no app toolbar, status bar,
 buttons, padding or decorative border. Use the full UI's **Minimal view** button
-or **Ctrl+Alt+M** to switch; the same shortcut restores the full UI even without a
-tray. Native window decorations remain under your desktop/window manager's control.
-Floating windows request a video-aspect size; i3 may override it. Minimal video
-stretches to fill the assigned client size rather than adding letterboxing.
+or **Ctrl+Alt+M** to switch; the same shortcut restores the full UI.
+Native window decorations remain under your desktop/window manager's control.
+Floating windows request a video-aspect size; i3 may override it. Both views scale
+proportionally and center the image, with letterboxing when the assigned window
+has a different aspect ratio. Input coordinates map to the image, not those bars.
 
 **Normal input is the default, with no locking.** Click the video to type; input
 is forwarded only while the window is focused and the pointer is over the video.
@@ -32,27 +50,48 @@ Move out or switch apps freely. Toolbar interactions remain local.
 
 **Keep keyboard/mouse** is a separate, explicit opt-in. It requests cursor
 confinement to the window and retained video keyboard focus, not a global keyboard
-grab. OS shortcuts and app switching remain OS-owned; confinement support depends
-on the window system. **Ctrl+Alt+Escape**, focus loss, hiding, minimizing, or a
-view-mode change releases retention. The view and release shortcuts are handled
-locally rather than sent to the connected machine.
+grab. **Ctrl+Alt+L** toggles retention in either view, including video-only mode.
+Switching views preserves the chosen input mode. OS shortcuts and app switching
+remain OS-owned; confinement support depends on the window system.
+**Ctrl+Alt+Escape**, focus loss, hiding, or minimizing releases retention. These
+shortcuts are handled locally rather than sent to the connected machine.
 
-The full viewer preserves the video aspect ratio. Input consists of discrete
-press/release pulses: dragging and sustained held keys are not supported. Text
-assumes the target's **US keyboard layout**; unsupported Unicode is rejected before
+GUI mouse input uses separate down, held-motion, and up reports for dragging.
+Adjacent motion updates are coalesced without reordering button transitions,
+wheel events, or keyboard commands. Loss of focus releases held buttons; queue
+overflow performs a safety release rather than leaving a button pressed.
+Keyboard input still uses discrete press/release pulses, not sustained held keys.
+Text assumes the target's **US keyboard layout**; unsupported Unicode is rejected before
 sending any part of the request. Special keys and modifier chords use USB HID
 usage codes.
 
-Tray actions show/hide the window, toggle keep-awake, and quit. Closing/minimizing
-hides the window only while the tray is available. If tray registration fails or
-the Linux tray watcher disappears, the window stays accessible instead of trapping
-an invisible process. Linux requires a StatusNotifierItem-capable tray host.
-Without one, the window displays a warning and closing it quits.
+Closing the window quits the app and shuts down the API and device services.
+Minimizing uses normal window-manager behavior and releases retained input.
+Keep-awake remains available in the GUI and API. For background operation without
+a window, use `--server-only`. There is no system tray integration.
 
 ## Hardware boundary
 
-**Hardware adapters are implemented and compiled, but have not been exercised on
-the device. Do not run these commands while it is in use.**
+Capture defaults to **1920x1080 MJPEG**, selecting the highest advertised frame rate at
+that exact resolution. The connection screen offers supported resolution/FPS/format
+combinations. CLI overrides are `--width`, `--height`, `--fps`, and `--video-format`
+(`mjpeg`, `yuyv`, `nv12`, `rgb`, `bgr`, `gray`). For example:
+
+```sh
+cargo run -- --backend hardware --allow-hardware --serial-port /dev/ttyUSB0 \
+  --camera 2 --width 1920 --height 1080 --fps 30 --video-format mjpeg --port 0
+```
+
+The dimensions above must be advertised by your selected device. The native mode
+selector currently lists discrete sizes and integer FPS; continuous ranges and
+fractional rates are reported as limitations instead of rounded into fake options.
+Capture does not choose a smaller size or different FPS/encoding than requested.
+The target computer's HDMI output resolution and the USB capture resolution are
+separate settings; unsupported 1080p capture returns an error instead of silently
+downscaling. The negotiated capture format is logged on connection.
+
+**Video capture has been exercised on the NanoKVM. Keyboard/mouse delivery still
+needs end-to-end validation. Do not open the device while another app uses it.**
 
 When it is available, first inspect the candidate devices, then explicitly select
 the correct serial port and video index:
@@ -84,7 +123,21 @@ Source contracts (Sipeed commit `1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc`):
 - [Mouse coordinate encoding](https://github.com/sipeed/NanoKVM-USB/blob/1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc/browser/src/libs/mouse/index.ts)
 - [Reported USB IDs, not an authoritative hardware contract](https://github.com/sipeed/NanoKVM-USB/issues/82)
 
+The official web client's [resolution menu](https://github.com/sipeed/NanoKVM-USB/blob/1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc/browser/src/components/menu/video/resolution.tsx)
+offers presets (4K, 1440p, 1080p, 720p, 800x600, 640x480) and custom sizes. Its
+[camera code](https://github.com/sipeed/NanoKVM-USB/blob/1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc/browser/src/libs/media/camera.ts)
+reopens the stream with ideal width/height and ideal 60 FPS; those are preferences,
+not an enumerated list of supported modes. Ferrokvm instead queries advertised
+capture modes and validates the exact selected resolution/FPS/encoding.
+
 ## API
+
+In the desktop window, the toolbar's **Remote control** button toggles the API port for
+the running session. While it is on, the toolbar shows the base URL. While it is off,
+you can edit the port next to the button. An agent can start fetching `/frame` once
+the port is open. The API reads captured video and writes only to the KVM device: it
+never moves the local desktop mouse or keyboard. Turning the button off, disconnecting
+or quitting closes the port. An occupied port shows an error and the session keeps running.
 
 | Endpoint | Request / response |
 | --- | --- |
@@ -96,10 +149,10 @@ Source contracts (Sipeed commit `1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc`):
 | `POST /api/v1/jiggler` | `{"enabled":true}` |
 
 ```sh
-curl http://127.0.0.1:8080/api/v1/status
+curl http://127.0.0.1:28080/api/v1/status
 curl -H 'Content-Type: application/json' -d '{"enabled":true}' \
-  http://127.0.0.1:8080/api/v1/jiggler
-curl http://127.0.0.1:8080/api/v1/frame -o frame.jpg
+  http://127.0.0.1:28080/api/v1/jiggler
+curl http://127.0.0.1:28080/api/v1/frame -o frame.jpg
 ```
 
 Mouse mode is `relative` or `absolute`; absolute values are **0..4095**, not video
@@ -129,6 +182,20 @@ Input payloads are not logged.
 
 ## Build and test
 
+Ordinary `cargo run` uses optimized application/image-processing code while
+retaining debug information. The first build after changing optimization settings
+rebuilds dependencies. MJPEG capture reuses the camera's compressed JPEG for the API
+instead of decoding then re-encoding it. A hardware-free 1360x768 benchmark on this
+machine improved from about 1,356 ms/frame to 22.7 ms/frame; this is processing time,
+not an end-to-end latency guarantee. Camera acquisition runs separately from
+decoding using a single latest-frame slot, so a slow decoder skips old frames
+instead of accumulating video latency. Keep-awake is skipped while a GUI mouse
+button is held. Run the processing benchmark with:
+
+```sh
+cargo test --all-features benchmark_mjpeg_processing -- --ignored --nocapture
+```
+
 ```sh
 cargo build --locked
 cargo test --locked --all-features
@@ -143,13 +210,12 @@ For a small display-free build without native hardware dependencies:
 
 ```sh
 cargo build --no-default-features
-cargo run --no-default-features -- --server-only
+cargo run --no-default-features -- --backend mock --server-only
 ```
 
 Default features are `desktop` and `hardware`, independently optional. Linux
 builds require a C toolchain, pkg-config, libclang and X11/Wayland development
-libraries. Serialport's libudev feature is disabled; the Linux tray uses `ksni`
-over D-Bus rather than GTK/AppIndicator. Typical Ubuntu prerequisites:
+libraries. Serialport's libudev feature is disabled. Typical Ubuntu prerequisites:
 
 ```sh
 sudo apt install build-essential pkg-config libclang-dev libx11-dev \
@@ -160,7 +226,7 @@ sudo apt install build-essential pkg-config libclang-dev libx11-dev \
 
 `protocol` encodes wire packets; `worker` serializes bounded command batches;
 `state` holds latest frames and observable control state; `service` owns task
-lifetime; `api` serves loopback requests; `desktop` owns viewer/tray interactions;
+lifetime; `api` serves loopback requests; `desktop` owns viewer interactions;
 `hardware` contains permission-gated native adapters.
 
 Before trusting hardware operation, verify actual device identities, serial
@@ -182,11 +248,19 @@ Verified on Linux on 2026-11-05 without accessing the NanoKVM:
   invalid input, origin/Host rejection, hardware opt-in, and graceful shutdown.
 - Native Xephyr checks cover full/video-only rendering, the Minimal view button,
   both directions of Ctrl+Alt+M, normal click-to-type and pointer-exit behavior,
-  opt-in cursor confinement and release, keep-awake, window close, and visible
-  fallback from `--headless` when no tray host is available.
+  opt-in cursor confinement and release, keep-awake, and window close. Subsequent
+  tray removal is covered by display-free lifecycle tests.
 - An `openat` trace of the full-feature mock smoke test contains no camera,
   serial, HID or USB device opens.
 
-Actual tray-menu integration with a compatible desktop host, Windows/macOS builds,
-and all real-device behavior remain unverified. No hardware discovery command was
-run. The test-pattern viewer is intentional, not a live capture.
+Windows/macOS builds remain unverified. Subsequent video-only testing on
+2026-11-06 identified an
+incomplete initial MJPEG frame followed by nine valid 1360x768 frames. Malformed
+frames are discarded without decoder panics; 120 consecutive failures stop capture.
+The mock test-pattern viewer is intentional, not a live capture.
+
+On 2026-11-06 the native chooser was exercised on the real device in Xephyr without
+a nested window manager: USB `/dev/ttyUSB0`, video index `2`, and 1920x1080 MJPEG
+connected at both 50 and 30 FPS. Changing FPS retained MJPEG and kept Connect
+enabled. A small relative mouse movement woke the target from its black idle
+screen, confirming serial delivery and live 1080p video. No login was attempted.

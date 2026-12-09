@@ -25,7 +25,7 @@ fn setup() -> (
         jpeg: Vec::new(),
         sequence: 1,
     })));
-    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone(), false);
+    let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     render(&mut desktop, Vec::new());
     render(&mut desktop, Vec::new());
     (ctx, desktop, backend)
@@ -90,7 +90,8 @@ async fn normal_click_focus_and_typing_reach_backend_without_grab() {
         ViewportCommand::CursorGrab(CursorGrab::Confined | CursorGrab::Locked)
     )));
     let mouse = backend.recv().await.unwrap();
-    assert_eq!(mouse.packets.len(), 2);
+    assert_eq!(mouse.packets.len(), 1);
+    assert_eq!(mouse.packets[0].bytes()[6], 1);
     mouse.reply.send(Ok(())).unwrap();
     let keyboard = backend.recv().await.unwrap();
     assert_eq!(
@@ -118,7 +119,7 @@ async fn pointer_exit_stops_typing_without_locking() {
     desktop.raw_input_hook(&desktop.window.ctx.clone(), &mut initial);
     let ctx = desktop.window.ctx.clone();
     let _output = ctx.run(initial, |ctx| {
-        desktop.input.forward(ctx, desktop.input.rect, true);
+        desktop.input.forward(ctx, desktop.input.rect);
     });
     render(
         &mut desktop,
@@ -184,7 +185,7 @@ async fn minimal_shortcut_toggles_both_ways_locally_and_restores_size() {
     render(&mut desktop, Vec::new());
     let output = render(&mut desktop, vec![chord(Key::M), Event::Text("m".into())]);
     assert_eq!(desktop.view, View::Minimal);
-    assert_eq!(desktop.input.mode, Mode::Normal);
+    assert_eq!(desktop.input.mode, Mode::Keep);
     assert!(viewport_commands(&output).iter().any(|command| matches!(command, ViewportCommand::InnerSize(size) if (size.x - 640.0).abs() < 0.1)));
     let output = render(&mut desktop, vec![chord(Key::M)]);
     assert_eq!(desktop.view, View::Full);
@@ -197,22 +198,47 @@ async fn minimal_shortcut_toggles_both_ways_locally_and_restores_size() {
 }
 
 #[tokio::test]
-async fn minimal_is_only_edge_to_edge_video_with_no_chrome() {
+async fn minimal_fits_two_to_one_video_in_800_by_600_without_chrome() {
     let (ctx, mut desktop, _backend) = setup();
+    ctx.tessellation_options_mut(|options| options.feathering = false);
     desktop.toggle_view(&ctx);
     let output = render(&mut desktop, Vec::new());
     assert_eq!(
         desktop.input.rect.unwrap(),
-        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))
+        egui::Rect::from_min_size(egui::pos2(0.0, 100.0), egui::vec2(800.0, 400.0))
     );
-    fn has_text(shape: &egui::Shape) -> bool {
+    fn has_chrome(shape: &egui::Shape) -> bool {
         match shape {
             egui::Shape::Text(_) => true,
-            egui::Shape::Vec(shapes) => shapes.iter().any(has_text),
+            egui::Shape::Rect(rect) => rect.stroke != egui::Stroke::NONE,
+            egui::Shape::Vec(shapes) => shapes.iter().any(has_chrome),
             _ => false,
         }
     }
-    assert!(!output.shapes.iter().any(|shape| has_text(&shape.shape)));
+    assert!(!output.shapes.iter().any(|shape| has_chrome(&shape.shape)));
     let meshes = ctx.tessellate(output.shapes, output.pixels_per_point);
     assert!(meshes.iter().any(|shape| matches!(&shape.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() && mesh.calc_bounds().intersect(shape.clip_rect) == desktop.input.rect.unwrap())));
+}
+
+#[tokio::test]
+async fn minimal_letterbox_clicks_and_typing_stay_local() {
+    let (ctx, mut desktop, mut backend) = setup();
+    desktop.toggle_view(&ctx);
+    render(&mut desktop, Vec::new());
+
+    for position in [egui::pos2(400.0, 50.0), egui::pos2(400.0, 550.0)] {
+        desktop.input.focused = true;
+        render(
+            &mut desktop,
+            vec![
+                Event::PointerMoved(position),
+                click(position),
+                Event::Text("local".into()),
+            ],
+        );
+
+        assert!(!desktop.input.focused);
+        tokio::task::yield_now().await;
+        assert!(backend.try_recv().is_err());
+    }
 }

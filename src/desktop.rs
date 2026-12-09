@@ -6,11 +6,43 @@ use crate::state::AppState;
 
 mod chrome;
 mod controls;
+#[cfg(test)]
+mod drag_tests;
 mod interaction;
 mod keyboard;
+mod launcher;
+#[cfg(feature = "hardware")]
+mod launcher_devices_ui;
+#[cfg(test)]
+mod launcher_layout_tests;
+#[cfg(all(test, feature = "hardware"))]
+mod launcher_mode_tests;
+#[cfg(feature = "hardware")]
+mod launcher_modes;
+mod launcher_readiness;
+#[cfg(all(test, feature = "hardware"))]
+mod launcher_readiness_tests;
+#[cfg(test)]
+mod launcher_tests;
+mod launcher_ui;
+#[cfg(test)]
+mod launcher_ui_tests;
+#[cfg(feature = "hardware")]
+mod mode_selection;
+#[cfg(feature = "hardware")]
+mod mode_ui;
+pub use launcher::run_launcher;
+mod layout_tests;
 mod lifecycle;
+#[cfg(test)]
+mod lifecycle_tests;
+mod pointer;
+mod queue;
+#[cfg(test)]
+mod queue_tests;
+#[cfg(test)]
+mod shortcut_tests;
 mod theme;
-mod tray;
 mod viewer;
 mod window;
 
@@ -23,14 +55,17 @@ mod tests;
 #[cfg(test)]
 mod ui_tests;
 
-pub fn run(state: AppState, runtime: tokio::runtime::Handle, headless: bool) -> anyhow::Result<()> {
+pub fn run(
+    state: AppState,
+    runtime: tokio::runtime::Handle,
+    remote_port: u16,
+) -> anyhow::Result<()> {
     let shutdown = state.shutdown.clone();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ferrokvm")
             .with_inner_size(theme::WINDOW)
-            .with_min_inner_size(theme::MIN_WINDOW)
-            .with_visible(!headless),
+            .with_min_inner_size(theme::MIN_WINDOW),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
@@ -38,12 +73,10 @@ pub fn run(state: AppState, runtime: tokio::runtime::Handle, headless: bool) -> 
         "ferrokvm",
         options,
         Box::new(move |creation| {
-            Ok(Box::new(Desktop::new(
-                state,
-                runtime,
-                creation.egui_ctx.clone(),
-                headless,
-            )))
+            Ok(Box::new(
+                Desktop::new(state, runtime, creation.egui_ctx.clone())
+                    .with_remote_port(remote_port),
+            ))
         }),
     );
     shutdown.cancel();
@@ -52,30 +85,39 @@ pub fn run(state: AppState, runtime: tokio::runtime::Handle, headless: bool) -> 
 
 struct Desktop {
     state: AppState,
-    runtime: tokio::runtime::Handle,
     window: window::Window,
-    tray: Option<tray::Tray>,
     controls: controls::Controls,
     viewer: viewer::Viewer,
     input: interaction::Input,
     view: interaction::View,
     full_size: egui::Vec2,
-    headless_pending: bool,
-    first_update: bool,
     error: Option<String>,
     wake_task: tokio::task::JoinHandle<()>,
+    close_on_shutdown: bool,
+    runtime: tokio::runtime::Handle,
+    remote_port: u16,
+    remote: Option<crate::remote::RemoteControl>,
 }
 
 impl Desktop {
-    fn new(
+    fn new(state: AppState, runtime: tokio::runtime::Handle, ctx: egui::Context) -> Self {
+        Self::with_shutdown_policy(state, runtime, ctx, true)
+    }
+
+    fn with_shutdown_policy(
         state: AppState,
         runtime: tokio::runtime::Handle,
         ctx: egui::Context,
-        headless: bool,
+        close_on_shutdown: bool,
     ) -> Self {
         theme::apply(&ctx);
-        let window = window::Window::new(ctx.clone());
         let controls = controls::Controls::new(state.clone(), &runtime);
+        let mut window = window::Window::new(ctx.clone());
+        window.queue = Some(std::sync::Arc::clone(&controls.queue));
+        let input = interaction::Input {
+            queue: Some(std::sync::Arc::clone(&controls.queue)),
+            ..Default::default()
+        };
         let mut frames = state.frames.subscribe();
         let shutdown = state.shutdown.clone();
         let wake_task = runtime.spawn(async move {
@@ -84,7 +126,9 @@ impl Desktop {
                 tokio::select! {
                     () = shutdown.cancelled() => {
                         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        if close_on_shutdown {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
                         ctx.request_repaint();
                         break;
                     }
@@ -98,29 +142,57 @@ impl Desktop {
         });
         Self {
             state,
-            runtime,
             window,
-            tray: None,
             controls,
             viewer: viewer::Viewer::default(),
-            input: interaction::Input::default(),
+            input,
             view: interaction::View::Full,
             full_size: theme::WINDOW.into(),
-            headless_pending: headless,
-            first_update: true,
             error: None,
             wake_task,
+            close_on_shutdown,
+            runtime,
+            remote_port: crate::config::DEFAULT_REMOTE_PORT,
+            remote: None,
         }
     }
 
-    fn send(&mut self, command: controls::Command) {
+    fn with_remote_port(mut self, port: u16) -> Self {
+        self.remote_port = port;
+        self
+    }
+
+    fn toggle_remote(&mut self) {
+        if self.remote.take().is_some() {
+            return;
+        }
+        match crate::remote::RemoteControl::open(&self.runtime, &self.state, self.remote_port) {
+            Ok(remote) => self.remote = Some(remote),
+            Err(error) => self.error = Some(format!("Remote control: {error:#}")),
+        }
+    }
+
+    fn send(&mut self, command: controls::Command) -> bool {
         if let Err(error) = self.controls.send(command) {
             self.error = Some(error);
             self.input.release(&self.window.ctx);
+            return false;
         }
+        true
     }
 
     fn draw(&mut self, ctx: &egui::Context) {
+        let view = match self.view {
+            interaction::View::Full => "Full",
+            interaction::View::Minimal => "Minimal",
+        };
+        let mode = match self.input.mode {
+            interaction::Mode::Normal => "normal input",
+            interaction::Mode::Keep => "retention on",
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+            "ferrokvm - {view} - {mode} (Ctrl+Alt+L)"
+        )));
         if self.view == interaction::View::Full {
             self.toolbar(ctx);
         }
@@ -138,11 +210,20 @@ impl Desktop {
             .show(ctx, |ui| {
                 match self.viewer.show_view(ui, frame.as_deref(), self.view) {
                     Ok(rect) => image_rect = rect,
-                    Err(error) => self.error = Some(error),
+                    Err(error) => {
+                        self.error = Some(error);
+                        self.input.release(ctx);
+                    }
                 }
             });
-        for command in self.input.forward(ctx, image_rect, self.window.visible()) {
-            self.send(command);
+        if self.state.shutdown.is_cancelled() {
+            self.input.release(ctx);
+            return;
+        }
+        for command in self.input.forward(ctx, image_rect) {
+            if !self.send(command) {
+                break;
+            }
         }
     }
 }
@@ -159,6 +240,10 @@ impl eframe::App for Desktop {
         if self.controls.errors.has_changed().unwrap_or(false) {
             self.error = self.controls.errors.borrow_and_update().clone();
             self.input.release(ctx);
+        }
+        if let Some(failure) = self.remote.as_ref().and_then(|remote| remote.failure()) {
+            self.remote = None;
+            self.error = Some(failure);
         }
         self.draw(ctx);
     }

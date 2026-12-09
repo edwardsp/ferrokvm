@@ -3,14 +3,14 @@ use eframe::egui::{self, CursorGrab, Event, ViewportCommand};
 use super::interaction::{Input, Mode};
 
 #[test]
-fn hidden_and_minimized_windows_release_explicit_retention() {
+fn focus_loss_and_minimized_windows_release_explicit_retention() {
     for minimized in [false, true] {
         let ctx = egui::Context::default();
         let mut input = Input::default();
         input.toggle_keep(&ctx);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 360.0));
         let mut raw = egui::RawInput {
-            focused: true,
+            focused: minimized,
             events: vec![Event::Text("ignore".into())],
             ..Default::default()
         };
@@ -20,7 +20,7 @@ fn hidden_and_minimized_windows_release_explicit_retention() {
             .minimized = Some(minimized);
         input.prepare(&ctx, &mut raw);
         let output = ctx.run(raw, |ctx| {
-            assert!(input.forward(ctx, Some(rect), minimized).is_empty());
+            assert!(input.forward(ctx, Some(rect)).is_empty());
         });
         assert_eq!(input.mode, Mode::Normal);
         assert!(!input.focused);
@@ -36,9 +36,11 @@ fn hidden_and_minimized_windows_release_explicit_retention() {
 fn pointer_leaving_video_prevents_keyboard_dispatch_in_same_frame() {
     let ctx = egui::Context::default();
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(640.0, 360.0));
-    let mut input = Input::default();
-    input.focused = true;
-    input.rect = Some(rect);
+    let mut input = Input {
+        focused: true,
+        rect: Some(rect),
+        ..Default::default()
+    };
     let mut raw = egui::RawInput {
         focused: true,
         events: vec![
@@ -53,27 +55,26 @@ fn pointer_leaving_video_prevents_keyboard_dispatch_in_same_frame() {
         .iter()
         .any(|event| matches!(event, Event::Text(_))));
     let _output = ctx.run(raw, |ctx| {
-        assert!(input.forward(ctx, Some(rect), true).is_empty())
+        assert!(input.forward(ctx, Some(rect)).is_empty())
     });
 }
 
 #[test]
-fn window_hide_and_quit_unconfine_immediately() {
+fn window_quit_unconfines_immediately_and_cancels_shutdown() {
     let ctx = egui::Context::default();
     let window = super::window::Window::new(ctx.clone());
     let (state, _backend) = crate::state::AppState::new("mock");
-    for quit in [false, true] {
-        let output = ctx.run(egui::RawInput::default(), |_| {
-            if quit {
-                window.quit(&state);
-            } else {
-                window.show(false);
-            }
-        });
-        assert!(output
-            .viewport_output
-            .values()
-            .flat_map(|viewport| &viewport.commands)
-            .any(|command| matches!(command, ViewportCommand::CursorGrab(CursorGrab::None))));
-    }
+    let output = ctx.run(egui::RawInput::default(), |_| window.quit(&state));
+    assert!(state.shutdown.is_cancelled());
+    let commands: Vec<_> = output
+        .viewport_output
+        .values()
+        .flat_map(|viewport| &viewport.commands)
+        .collect();
+    assert!(commands
+        .iter()
+        .any(|command| matches!(command, ViewportCommand::CursorGrab(CursorGrab::None))));
+    assert!(commands
+        .iter()
+        .any(|command| matches!(command, ViewportCommand::Close)));
 }
