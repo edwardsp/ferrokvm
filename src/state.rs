@@ -11,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub frames: watch::Sender<Option<Arc<Frame>>>,
+    /// True while a viewer shows video; capture decodes pixels only then.
+    pub display: watch::Sender<bool>,
     pub jiggler: watch::Sender<bool>,
     pub shutdown: CancellationToken,
     pub backend: &'static str,
@@ -75,6 +77,7 @@ impl AppState {
         (
             Self {
                 frames: watch::channel(None).0,
+                display: watch::channel(false).0,
                 jiggler: watch::channel(false).0,
                 shutdown: CancellationToken::new(),
                 backend,

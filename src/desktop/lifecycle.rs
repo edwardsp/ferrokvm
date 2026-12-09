@@ -25,6 +25,12 @@ impl Desktop {
             self.window.quit(&self.state);
             return;
         }
+        self.state.display.send_if_modified(|shown| {
+            let visible = self.mapped && !minimized;
+            let changed = *shown != visible;
+            *shown = visible;
+            changed
+        });
         if !focused || minimized {
             self.input.release(ctx);
         }

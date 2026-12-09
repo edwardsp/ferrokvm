@@ -966,6 +966,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "bytemuck",
  "clap",
  "eframe",
  "http-body-util",
@@ -973,6 +974,7 @@ dependencies = [
  "nokhwa",
  "num-traits",
  "nusb",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "serialport",
@@ -982,7 +984,11 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "turbojpeg",
  "v4l",
+ "x11rb",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3395,6 +3401,28 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
+name = "turbojpeg"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b72653c4d8f295945ea47c1782cb640f7268f52232b7925f9a3589b971d786f"
+dependencies = [
+ "libc",
+ "thiserror 1.0.69",
+ "turbojpeg-sys",
+]
+
+[[package]]
+name = "turbojpeg-sys"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1e9e755f0086dc42f4b285972b1f9fd136861b48dd4f3c0472cb5b71f5cb3e6"
+dependencies = [
+ "anyhow",
+ "libc",
+ "pkg-config",
+]
 
 [[package]]
 name = "type-map"

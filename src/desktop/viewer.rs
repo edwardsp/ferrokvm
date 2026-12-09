@@ -64,27 +64,33 @@ impl Viewer {
             return Ok(None);
         };
         if self.sequence != Some(frame.sequence) {
-            let width = usize::try_from(frame.width).map_err(|error| error.to_string())?;
-            let height = usize::try_from(frame.height).map_err(|error| error.to_string())?;
-            let expected = width
-                .checked_mul(height)
-                .and_then(|pixels| pixels.checked_mul(3));
-            if width == 0 || height == 0 || expected != Some(frame.rgb.len()) {
-                return Err("Video frame has invalid RGB dimensions".into());
-            }
-            let image = egui::ColorImage::from_rgb([width, height], &frame.rgb);
-            match &mut self.texture {
-                Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
-                None => {
-                    self.texture = Some(ui.ctx().load_texture(
-                        "video",
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    ))
+            self.sequence = Some(frame.sequence);
+            match frame.rgba() {
+                // A frame published while the window was hidden decodes here;
+                // keep showing the previous image if that payload is damaged.
+                Err(error) => tracing::debug!(%error, "skipping undecodable video frame"),
+                Ok(rgba) => {
+                    let width = usize::try_from(frame.width).map_err(|error| error.to_string())?;
+                    let height =
+                        usize::try_from(frame.height).map_err(|error| error.to_string())?;
+                    // Opaque RGBA is already premultiplied, so this is a plain copy.
+                    let image = egui::ColorImage {
+                        size: [width, height],
+                        pixels: bytemuck::cast_slice(rgba).to_vec(),
+                    };
+                    match &mut self.texture {
+                        Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                        None => {
+                            self.texture = Some(ui.ctx().load_texture(
+                                "video",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ))
+                        }
+                    }
+                    self.size = [frame.width, frame.height];
                 }
             }
-            self.sequence = Some(frame.sequence);
-            self.size = [frame.width, frame.height];
         }
         let Some(texture) = &self.texture else {
             return Ok(None);
@@ -139,13 +145,13 @@ mod tests {
                 let ctx = egui::Context::default();
                 ctx.tessellation_options_mut(|options| options.feathering = false);
                 let [width, height] = dimensions;
-                let frame = Frame {
+                let frame = Frame::from_rgba(
                     width,
                     height,
-                    rgb: vec![180; usize::try_from(width * height * 3).unwrap()],
-                    jpeg: Vec::new(),
-                    sequence: 1,
-                };
+                    [180, 180, 180, 255].repeat(usize::try_from(width * height).unwrap()),
+                    1,
+                )
+                .unwrap();
                 let mut viewer = Viewer::default();
                 let mut rect = None;
 

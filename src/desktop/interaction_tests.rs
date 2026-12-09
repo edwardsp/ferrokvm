@@ -18,13 +18,9 @@ fn setup() -> (
 ) {
     let ctx = egui::Context::default();
     let (state, backend) = AppState::new("mock");
-    state.frames.send_replace(Some(Arc::new(Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 1,
-    })));
+    state.frames.send_replace(Some(Arc::new(
+        Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 1).unwrap(),
+    )));
     let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     render(&mut desktop, Vec::new());
     render(&mut desktop, Vec::new());

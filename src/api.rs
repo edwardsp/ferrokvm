@@ -61,14 +61,14 @@ async fn local_requests(request: Request, next: Next) -> Response {
 }
 
 async fn frame(State(state): State<AppState>) -> Response {
-    let frame = state.frames.borrow().clone();
-    match frame {
-        Some(frame) => (
-            [(header::CONTENT_TYPE, "image/jpeg")],
-            Body::from(frame.jpeg.clone()),
-        )
-            .into_response(),
-        None => (StatusCode::SERVICE_UNAVAILABLE, "no video frame available").into_response(),
+    let Some(frame) = state.frames.borrow().clone() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "no video frame available").into_response();
+    };
+    // Raw-format frames encode their JPEG only when first requested.
+    match tokio::task::spawn_blocking(move || frame.jpeg().map(<[u8]>::to_vec)).await {
+        Ok(Ok(jpeg)) => ([(header::CONTENT_TYPE, "image/jpeg")], Body::from(jpeg)).into_response(),
+        Ok(Err(error)) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }
 

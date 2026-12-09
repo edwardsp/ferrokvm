@@ -44,6 +44,7 @@ mod queue_tests;
 mod shortcut_tests;
 mod theme;
 mod viewer;
+mod visibility;
 mod window;
 
 #[cfg(test)]
@@ -97,6 +98,8 @@ struct Desktop {
     runtime: tokio::runtime::Handle,
     remote_port: u16,
     remote: Option<crate::remote::RemoteControl>,
+    visibility: visibility::Visibility,
+    mapped: bool,
 }
 
 impl Desktop {
@@ -119,6 +122,7 @@ impl Desktop {
             ..Default::default()
         };
         let mut frames = state.frames.subscribe();
+        let display = state.display.subscribe();
         let shutdown = state.shutdown.clone();
         let wake_task = runtime.spawn(async move {
             let mut heartbeat = tokio::time::interval(Duration::from_millis(250));
@@ -134,7 +138,10 @@ impl Desktop {
                     }
                     changed = frames.changed() => {
                         if changed.is_err() { break; }
-                        ctx.request_repaint();
+                        // While hidden, the heartbeat alone notices the window returning.
+                        if *display.borrow() {
+                            ctx.request_repaint();
+                        }
                     }
                     _ = heartbeat.tick() => ctx.request_repaint(),
                 }
@@ -154,6 +161,8 @@ impl Desktop {
             runtime,
             remote_port: crate::config::DEFAULT_REMOTE_PORT,
             remote: None,
+            visibility: visibility::Visibility::default(),
+            mapped: true,
         }
     }
 
@@ -235,7 +244,8 @@ impl eframe::App for Desktop {
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.mapped = self.visibility.mapped(frame);
         self.lifecycle(ctx);
         if self.controls.errors.has_changed().unwrap_or(false) {
             self.error = self.controls.errors.borrow_and_update().clone();
@@ -245,7 +255,10 @@ impl eframe::App for Desktop {
             self.remote = None;
             self.error = Some(failure);
         }
-        self.draw(ctx);
+        // Nothing is visible while minimised or unmapped; skip uploading frames nobody sees.
+        if *self.state.display.borrow() {
+            self.draw(ctx);
+        }
     }
 }
 

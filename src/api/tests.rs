@@ -84,8 +84,8 @@ async fn rebinding_host_is_rejected() {
 #[tokio::test]
 async fn frame_returns_shared_jpeg() {
     let (state, _commands) = AppState::new("mock");
-    let frame = crate::frame::Frame::from_rgb(1, 1, vec![255, 0, 0], 1).unwrap();
-    let expected = frame.jpeg.clone();
+    let frame = crate::frame::Frame::from_rgba(1, 1, vec![255, 0, 0, 255], 1).unwrap();
+    let expected = frame.jpeg().unwrap().to_vec();
     state.frames.send_replace(Some(std::sync::Arc::new(frame)));
     let request = Request::builder()
         .uri("/api/v1/frame")

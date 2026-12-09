@@ -8,13 +8,7 @@ use crate::{frame::Frame, state::AppState};
 #[test]
 fn viewer_clears_dimensions_when_stream_disappears() {
     let ctx = egui::Context::default();
-    let frame = Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 1,
-    };
+    let frame = Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 1).unwrap();
     let mut viewer = Viewer::default();
     let _output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -95,13 +89,9 @@ async fn toolbar_toggles_shared_awake_state_without_forwarding_click() {
 async fn desktop_keeps_video_inside_small_window_with_error() {
     let ctx = egui::Context::default();
     let (state, _backend) = AppState::new("mock");
-    state.frames.send_replace(Some(Arc::new(Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 1,
-    })));
+    state.frames.send_replace(Some(Arc::new(
+        Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 1).unwrap(),
+    )));
     let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     desktop.error =
         Some("Input transport stopped. Release capture and restart the console.".into());
@@ -201,13 +191,9 @@ async fn minimal_button_enters_video_only_without_forwarding_click() {
 async fn compact_status_text_stays_inside_window_without_overlap() {
     let ctx = egui::Context::default();
     let (state, _backend) = AppState::new("mock");
-    state.frames.send_replace(Some(Arc::new(Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 452,
-    })));
+    state.frames.send_replace(Some(Arc::new(
+        Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 452).unwrap(),
+    )));
     let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, theme::MIN_WINDOW.into());
     for mode in [

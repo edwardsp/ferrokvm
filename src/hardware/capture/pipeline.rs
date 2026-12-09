@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use nokhwa::{Buffer, Camera};
+use nokhwa::{utils::FrameFormat, Buffer, Camera};
 use tokio::sync::watch;
 
 use crate::state::AppState;
@@ -30,8 +30,15 @@ fn pump(
     state: &AppState,
     sender: watch::Sender<Option<Buffer>>,
 ) -> anyhow::Result<()> {
+    let format = camera.camera_format();
     while !state.shutdown.is_cancelled() {
-        let buffer = camera.frame().context("reading video frame")?;
+        let raw = camera.frame_raw().context("reading video frame")?;
+        // V4L2 hands back the whole capture buffer; copy only the JPEG inside it.
+        let payload = match format.format() {
+            FrameFormat::MJPEG => &raw[..super::jpeg_end(&raw).unwrap_or(raw.len())],
+            _ => &raw[..],
+        };
+        let buffer = Buffer::new(format.resolution(), payload, format.format());
         sender.send_replace(Some(buffer));
     }
     Ok(())
@@ -58,7 +65,7 @@ fn decode_latest(
         let Some(buffer) = receiver.borrow_and_update().clone() else {
             continue;
         };
-        let frame = match super::decode_frame(&buffer, sequence) {
+        let frame = match super::decode_frame(&buffer, sequence, *state.display.borrow()) {
             Ok(frame) => frame,
             Err(error) => {
                 invalid_frames += 1;
@@ -100,7 +107,10 @@ mod tests {
         let task =
             tokio::task::spawn_blocking(move || decode_latest(receiver, &worker_state, &runtime));
         frames.changed().await.unwrap();
-        assert_eq!(frames.borrow().as_ref().unwrap().rgb, [99, 0, 0]);
+        assert_eq!(
+            frames.borrow().as_ref().unwrap().rgba().unwrap(),
+            [99, 0, 0, 255]
+        );
         state.shutdown.cancel();
         task.await.unwrap().unwrap();
     }

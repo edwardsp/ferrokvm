@@ -10,13 +10,9 @@ mod tests {
     async fn full_ui_resizes_with_bounded_status_and_substantial_video() {
         let ctx = egui::Context::default();
         let (state, _backend) = AppState::new("mock");
-        state.frames.send_replace(Some(Arc::new(Frame {
-            width: 16,
-            height: 9,
-            rgb: vec![180; 16 * 9 * 3],
-            jpeg: Vec::new(),
-            sequence: 1,
-        })));
+        state.frames.send_replace(Some(Arc::new(
+            Frame::from_rgba(16, 9, [180, 180, 180, 255].repeat(144), 1).unwrap(),
+        )));
         let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
         for dpi in [1.0, 1.5, 2.0] {
             for size in [

@@ -11,6 +11,36 @@ use super::{
 use crate::{input::PointerReport, state::AppState};
 
 #[tokio::test]
+async fn video_decoding_follows_minimised_and_unmapped_window() {
+    let ctx = egui::Context::default();
+    let (state, _backend) = AppState::new("mock");
+    let mut desktop = Desktop::new(
+        state.clone(),
+        tokio::runtime::Handle::current(),
+        ctx.clone(),
+    );
+    let run = |desktop: &mut Desktop, minimized: bool| {
+        let mut raw = egui::RawInput::default();
+        raw.viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .minimized = Some(minimized);
+        let _output = ctx.run(raw, |ctx| desktop.lifecycle(ctx));
+    };
+
+    run(&mut desktop, false);
+    assert!(*state.display.borrow());
+    run(&mut desktop, true);
+    assert!(!*state.display.borrow());
+    desktop.mapped = false;
+    run(&mut desktop, false);
+    assert!(!*state.display.borrow(), "unmapped (hidden i3 workspace)");
+    desktop.mapped = true;
+    run(&mut desktop, false);
+    assert!(*state.display.borrow());
+}
+
+#[tokio::test]
 async fn close_quits_without_cancelling_native_close_and_releases_capture() {
     for view in [View::Full, View::Minimal] {
         let ctx = egui::Context::default();

@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::Context;
 use nokhwa::{
-    pixel_format::RgbFormat,
+    pixel_format::{RgbAFormat, RgbFormat},
     utils::{CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType},
     Buffer, Camera,
 };
@@ -63,42 +63,43 @@ fn select_mode(modes: &[super::VideoMode], config: &Config) -> anyhow::Result<su
         config.fps.map_or_else(|| "any FPS".into(), |fps| format!("{fps} FPS"))))
 }
 
-fn decode_frame(buffer: &Buffer, sequence: u64) -> anyhow::Result<Frame> {
-    let decoded = match buffer.source_frame_format() {
+fn decode_frame(buffer: &Buffer, sequence: u64, pixels: bool) -> anyhow::Result<Frame> {
+    let frame = match buffer.source_frame_format() {
         FrameFormat::MJPEG => {
-            let decoded =
-                image::load_from_memory_with_format(buffer.buffer(), image::ImageFormat::Jpeg)
-                    .context("decoding MJPEG capture payload")?
-                    .into_rgb8();
-            anyhow::ensure!(
-                (decoded.width(), decoded.height())
-                    == (buffer.resolution().width(), buffer.resolution().height()),
-                "MJPEG frame dimensions differ from the negotiated capture mode"
-            );
-            let end = buffer
-                .buffer()
-                .windows(2)
-                .position(|bytes| bytes == [0xff, 0xd9])
-                .context("MJPEG frame has no end marker")?
-                + 2;
-            return Ok(Frame {
-                width: decoded.width(),
-                height: decoded.height(),
-                rgb: decoded.into_raw(),
-                jpeg: buffer.buffer()[..end].to_vec(),
-                sequence,
-            });
+            let end = jpeg_end(buffer.buffer()).context("MJPEG frame has no end marker")?;
+            Frame::from_jpeg(buffer.buffer()[..end].to_vec(), sequence)
+                .context("decoding MJPEG capture payload")?
         }
-        _ => buffer
-            .decode_image::<RgbFormat>()
-            .context("decoding raw capture payload")?,
+        _ => {
+            let decoded = buffer
+                .decode_image::<RgbAFormat>()
+                .context("decoding raw capture payload")?;
+            Frame::from_rgba(
+                decoded.width(),
+                decoded.height(),
+                decoded.into_raw(),
+                sequence,
+            )?
+        }
     };
-    Frame::from_rgb(
-        decoded.width(),
-        decoded.height(),
-        decoded.into_raw(),
-        sequence,
-    )
+    anyhow::ensure!(
+        (frame.width, frame.height) == (buffer.resolution().width(), buffer.resolution().height()),
+        "frame dimensions differ from the negotiated capture mode"
+    );
+    if pixels {
+        frame
+            .rgba()
+            .map_err(anyhow::Error::msg)
+            .context("decoding MJPEG capture payload")?;
+    }
+    Ok(frame)
+}
+
+/// Length of the JPEG up to and including its end-of-image marker.
+fn jpeg_end(data: &[u8]) -> Option<usize> {
+    data.windows(2)
+        .position(|bytes| bytes == [0xff, 0xd9])
+        .map(|position| position + 2)
 }
 
 #[cfg(test)]
@@ -177,15 +178,23 @@ mod tests {
         assert_eq!(selected, formats[1]);
     }
 
+    fn red_jpeg(width: u32, height: u32) -> Vec<u8> {
+        let pixels = usize::try_from(width * height).unwrap();
+        Frame::from_rgba(width, height, [220, 40, 30, 255].repeat(pixels), 0)
+            .unwrap()
+            .jpeg()
+            .unwrap()
+            .to_vec()
+    }
+
     #[test]
     fn native_capture_decoder_accepts_mjpeg_frames() {
-        let frame = Frame::from_rgb(8, 8, [220, 40, 30].repeat(64), 0).unwrap();
-        let buffer = Buffer::new(Resolution::new(8, 8), &frame.jpeg, FrameFormat::MJPEG);
+        let buffer = Buffer::new(Resolution::new(8, 8), &red_jpeg(8, 8), FrameFormat::MJPEG);
 
-        let decoded = decode_frame(&buffer, 0).unwrap();
+        let decoded = decode_frame(&buffer, 0, true).unwrap();
 
         assert_eq!((decoded.width, decoded.height), (8, 8));
-        for pixel in decoded.rgb.chunks_exact(3) {
+        for pixel in decoded.rgba().unwrap().chunks_exact(4) {
             assert!(pixel[0].abs_diff(220) < 10);
             assert!(pixel[1].abs_diff(40) < 10);
             assert!(pixel[2].abs_diff(30) < 10);
@@ -199,44 +208,60 @@ mod tests {
             &[0x05, 0x14, 0, 0],
             FrameFormat::MJPEG,
         );
-        assert!(decode_frame(&buffer, 0).is_err());
+        assert!(decode_frame(&buffer, 0, false).is_err());
+        assert!(decode_frame(&buffer, 0, true).is_err());
     }
 
     #[test]
     fn jpeg_cannot_silently_report_a_smaller_capture_than_negotiated() {
-        let frame = Frame::from_rgb(8, 8, [220, 40, 30].repeat(64), 0).unwrap();
-        let buffer = Buffer::new(Resolution::new(1920, 1080), &frame.jpeg, FrameFormat::MJPEG);
-        assert!(decode_frame(&buffer, 0).is_err());
+        let buffer = Buffer::new(
+            Resolution::new(1920, 1080),
+            &red_jpeg(8, 8),
+            FrameFormat::MJPEG,
+        );
+        assert!(decode_frame(&buffer, 0, false).is_err());
     }
 
     #[test]
     fn mjpeg_preserves_original_jpeg_without_capture_buffer_padding() {
-        let frame = Frame::from_rgb(8, 8, [220, 40, 30].repeat(64), 0).unwrap();
-        let mut padded = frame.jpeg.clone();
+        let jpeg = red_jpeg(8, 8);
+        let mut padded = jpeg.clone();
         padded.extend_from_slice(&[0; 1024]);
         let buffer = Buffer::new(Resolution::new(8, 8), &padded, FrameFormat::MJPEG);
-        let decoded = decode_frame(&buffer, 42).unwrap();
-        assert_eq!(decoded.jpeg, frame.jpeg);
+        let decoded = decode_frame(&buffer, 42, false).unwrap();
+        assert_eq!(decoded.jpeg().unwrap(), jpeg);
         assert_eq!(decoded.sequence, 42);
+    }
+
+    #[test]
+    fn raw_capture_is_converted_to_rgba() {
+        let buffer = Buffer::new(Resolution::new(1, 1), &[10, 20, 30], FrameFormat::RAWRGB);
+        let decoded = decode_frame(&buffer, 0, false).unwrap();
+        assert_eq!(decoded.rgba().unwrap(), [10, 20, 30, 255]);
     }
 
     #[test]
     #[ignore = "manual hardware-free capture processing benchmark"]
     fn benchmark_mjpeg_processing() {
-        let rgb: Vec<u8> = (0..1360_u32 * 768)
+        let rgba: Vec<u8> = (0..1360_u32 * 768)
             .flat_map(|index| {
                 [
                     u8::try_from(index % 251).unwrap(),
                     u8::try_from(index / 1360 % 251).unwrap(),
                     90,
+                    255,
                 ]
             })
             .collect();
-        let frame = Frame::from_rgb(1360, 768, rgb, 0).unwrap();
-        let buffer = Buffer::new(Resolution::new(1360, 768), &frame.jpeg, FrameFormat::MJPEG);
+        let frame = Frame::from_rgba(1360, 768, rgba, 0).unwrap();
+        let buffer = Buffer::new(
+            Resolution::new(1360, 768),
+            frame.jpeg().unwrap(),
+            FrameFormat::MJPEG,
+        );
         let start = std::time::Instant::now();
         for sequence in 0..10 {
-            std::hint::black_box(decode_frame(&buffer, sequence).unwrap());
+            std::hint::black_box(decode_frame(&buffer, sequence, true).unwrap());
         }
         println!(
             "1360x768 MJPEG processing: {:.2} ms/frame",
@@ -251,11 +276,10 @@ mod tests {
             &[0x28, 0xa0, 0x02, 0x8a],
             FrameFormat::MJPEG,
         );
-        let frame = Frame::from_rgb(8, 8, [220, 40, 30].repeat(64), 0).unwrap();
-        let good = Buffer::new(Resolution::new(8, 8), &frame.jpeg, FrameFormat::MJPEG);
+        let good = Buffer::new(Resolution::new(8, 8), &red_jpeg(8, 8), FrameFormat::MJPEG);
         let decoded: Vec<_> = [bad, good]
             .iter()
-            .filter_map(|buffer| decode_frame(buffer, 0).ok())
+            .filter_map(|buffer| decode_frame(buffer, 0, true).ok())
             .collect();
         assert_eq!(decoded.len(), 1);
         assert_eq!((decoded[0].width, decoded[0].height), (8, 8));

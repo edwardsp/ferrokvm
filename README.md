@@ -182,13 +182,18 @@ Input payloads are not logged.
 
 ## Build and test
 
+Building needs libjpeg-turbo's TurboJPEG library (`sudo apt install libturbojpeg0-dev`
+on Ubuntu), found through pkg-config.
+
 Ordinary `cargo run` uses optimized application/image-processing code while
 retaining debug information. The first build after changing optimization settings
 rebuilds dependencies. MJPEG capture reuses the camera's compressed JPEG for the API
-instead of decoding then re-encoding it. A hardware-free 1360x768 benchmark on this
-machine improved from about 1,356 ms/frame to 22.7 ms/frame; this is processing time,
-not an end-to-end latency guarantee. Camera acquisition runs separately from
-decoding using a single latest-frame slot, so a slow decoder skips old frames
+instead of decoding then re-encoding it, copies only the JPEG out of the capture
+buffer, and decodes pixels (with libjpeg-turbo, straight to RGBA) only while the
+viewer window is shown. Raw-format frames encode a JPEG only when the API asks for
+one. On this machine a real 1080p desktop frame decodes in about 5.2 ms. Camera
+acquisition runs separately from decoding using a single latest-frame slot, so a
+slow decoder skips old frames
 instead of accumulating video latency. Keep-awake is skipped while a GUI mouse
 button is held. Run the processing benchmark with:
 

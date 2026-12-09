@@ -8,7 +8,7 @@ license = "MIT"
 
 [features]
 default = ["desktop", "hardware"]
-desktop = ["dep:eframe", "dep:num-traits"]
+desktop = ["dep:eframe", "dep:num-traits", "dep:bytemuck", "dep:raw-window-handle", "dep:x11rb"]
 hardware = ["dep:nusb", "dep:serialport", "dep:nokhwa", "dep:v4l"]
 
 [dependencies]
@@ -16,6 +16,10 @@ anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+zune-core = "0.5"
+zune-jpeg = "0.5"
+# libjpeg-turbo 2.x API; links the system library (libturbojpeg0-dev) via pkg-config.
+turbojpeg = { version = "0.5", default-features = false, features = ["pkg-config"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -25,6 +29,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"], optional = true }
 num-traits = { version = "0.2", optional = true }
+bytemuck = { version = "1", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+x11rb = { version = "0.13", optional = true }
 nusb = { version = "0.2", optional = true }
 serialport = { version = "4", default-features = false, optional = true }
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }

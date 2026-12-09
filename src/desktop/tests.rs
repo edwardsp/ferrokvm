@@ -102,13 +102,7 @@ fn click_edges_and_wheel_are_held_pointer_reports() {
 fn viewer_emits_textured_mesh_with_preserved_aspect() {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
-    let frame = Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 1,
-    };
+    let frame = Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 1).unwrap();
     let mut viewer = Viewer::default();
     let mut rect = None;
     let output = ctx.run(egui::RawInput::default(), |ctx| {
@@ -124,37 +118,13 @@ fn viewer_emits_textured_mesh_with_preserved_aspect() {
         .is_empty());
 }
 
-#[test]
-fn viewer_rejects_malformed_rgb_without_panicking() {
-    let ctx = egui::Context::default();
-    let frame = Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![0; 3],
-        jpeg: Vec::new(),
-        sequence: 1,
-    };
-    let mut viewer = Viewer::default();
-    let mut result = Ok(None);
-    let _output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            result = viewer.show(ui, Some(&frame));
-        });
-    });
-    assert!(result.is_err());
-}
-
 #[tokio::test]
 async fn desktop_draws_without_display_and_sends_nothing_before_video_focus() {
     let ctx = egui::Context::default();
     let (state, mut commands) = AppState::new("mock");
-    state.frames.send_replace(Some(Arc::new(Frame {
-        width: 4,
-        height: 2,
-        rgb: vec![180; 24],
-        jpeg: Vec::new(),
-        sequence: 1,
-    })));
+    state.frames.send_replace(Some(Arc::new(
+        Frame::from_rgba(4, 2, [180, 180, 180, 255].repeat(8), 1).unwrap(),
+    )));
     let mut desktop = Desktop::new(state, tokio::runtime::Handle::current(), ctx.clone());
     let output = ctx.run(
         egui::RawInput {
