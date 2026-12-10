@@ -223,7 +223,7 @@ libraries. Serialport's libudev feature is disabled. Typical Ubuntu prerequisite
 
 ```sh
 sudo apt install build-essential pkg-config libclang-dev libx11-dev \
-  libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+  libxkbcommon-dev libwayland-dev libgl1-mesa-dev libturbojpeg0-dev
 ```
 
 ## Layout and remaining device checks
