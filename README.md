@@ -269,3 +269,12 @@ a nested window manager: USB `/dev/ttyUSB0`, video index `2`, and 1920x1080 MJPE
 connected at both 50 and 30 FPS. Changing FPS retained MJPEG and kept Connect
 enabled. A small relative mouse movement woke the target from its black idle
 screen, confirming serial delivery and live 1080p video. No login was attempted.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
+
+NanoKVM-USB protocol behaviour was re-implemented from the public
+[sipeed/NanoKVM-USB](https://github.com/sipeed/NanoKVM-USB) sources linked above;
+no Sipeed code is included.
