@@ -109,10 +109,10 @@ permission must be granted; native macOS/Windows builds still need validation.
 
 ### How NanoKVM-USB input works
 
-NanoKVM-USB is **not controlled by direct host-side USB HID transfers**. The official
-client sends CH9329-framed commands over a serial device at **57,600 baud**; the
-device presents keyboard/mouse HID to the controlled machine. ferrokvm uses
-`serialport` for this path, `nusb` for explicit discovery, and `nokhwa` for video.
+Like Sipeed's official client, ferrokvm drives input by sending CH9329-framed
+commands over the dongle's USB serial port at **57,600 baud**; the dongle then acts
+as a USB keyboard and mouse on the controlled machine. ferrokvm uses `serialport`
+for this path, `nusb` for explicit discovery, and `nokhwa` for video.
 
 Source contracts (Sipeed commit `1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc`):
 
