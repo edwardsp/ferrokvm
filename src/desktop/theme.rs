@@ -57,7 +57,7 @@ pub fn apply(ctx: &egui::Context) {
         style.visuals.window_fill = SURFACE;
         style.visuals.override_text_color = Some(TEXT);
         style.visuals.selection.bg_fill = ACTIVE;
-        style.visuals.selection.stroke = egui::Stroke::new(1.0, BORDER);
+        style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, BORDER);
         for widget in [
             &mut style.visuals.widgets.inactive,
             &mut style.visuals.widgets.hovered,
@@ -66,12 +66,12 @@ pub fn apply(ctx: &egui::Context) {
         ] {
             widget.corner_radius = egui::CornerRadius::same(RADIUS);
             widget.bg_stroke = egui::Stroke::NONE;
-            widget.fg_stroke = egui::Stroke::new(1.0, TEXT);
+            widget.fg_stroke = egui::Stroke::new(1.0_f32, TEXT);
         }
         style.visuals.widgets.inactive.weak_bg_fill = RAISED;
         style.visuals.widgets.hovered.weak_bg_fill = HOVER;
         style.visuals.widgets.active.weak_bg_fill = ACTIVE;
-        style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+        style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     });
 }
 

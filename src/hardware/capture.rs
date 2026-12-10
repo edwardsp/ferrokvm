@@ -194,7 +194,7 @@ mod tests {
         let decoded = decode_frame(&buffer, 0, true).unwrap();
 
         assert_eq!((decoded.width, decoded.height), (8, 8));
-        for pixel in decoded.rgba().unwrap().chunks_exact(4) {
+        for pixel in decoded.rgba().unwrap().as_chunks::<4>().0 {
             assert!(pixel[0].abs_diff(220) < 10);
             assert!(pixel[1].abs_diff(40) < 10);
             assert!(pixel[2].abs_diff(30) < 10);

@@ -109,7 +109,9 @@ fn decode_rgba(jpeg: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
 
 fn encode_jpeg(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
         .collect();
     let mut jpeg = Vec::new();
@@ -190,7 +192,7 @@ mod tests {
         assert!(frame.rgba.get().is_none());
         let rgba = frame.rgba().unwrap();
         assert_eq!(rgba.len(), 8 * 4 * 4);
-        for pixel in rgba.chunks_exact(4) {
+        for pixel in rgba.as_chunks::<4>().0 {
             assert!(pixel[0].abs_diff(220) < 10 && pixel[1].abs_diff(40) < 10);
             assert_eq!(pixel[3], 255);
         }

@@ -105,7 +105,7 @@ impl Viewer {
             ui.painter().rect_stroke(
                 rect.expand(1.0),
                 theme::RADIUS,
-                egui::Stroke::new(1.0, theme::BORDER),
+                egui::Stroke::new(1.0_f32, theme::BORDER),
                 egui::StrokeKind::Outside,
             );
         }
