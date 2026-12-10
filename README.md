@@ -90,8 +90,8 @@ The target computer's HDMI output resolution and the USB capture resolution are
 separate settings; unsupported 1080p capture returns an error instead of silently
 downscaling. The negotiated capture format is logged on connection.
 
-**Video capture has been exercised on the NanoKVM. Keyboard/mouse delivery still
-needs end-to-end validation. Do not open the device while another app uses it.**
+**Video capture and mouse input have been exercised on the NanoKVM. Keyboard delivery
+still needs end-to-end validation. Do not open the device while another app uses it.**
 
 When it is available, first inspect the candidate devices, then explicitly select
 the correct serial port and video index:
@@ -107,13 +107,12 @@ reported candidates only; they are not unique or guaranteed identifiers. On Linu
 serial/video access normally requires `dialout`/`video` permissions. macOS camera
 permission must be granted; native macOS/Windows builds still need validation.
 
-### Correction to the supplied plan
+### How NanoKVM-USB input works
 
 NanoKVM-USB is **not controlled by direct host-side USB HID transfers**. The official
 client sends CH9329-framed commands over a serial device at **57,600 baud**; the
 device presents keyboard/mouse HID to the controlled machine. ferrokvm uses
 `serialport` for this path, `nusb` for explicit discovery, and `nokhwa` for video.
-The original [plan](plan.md) is preserved unchanged.
 
 Source contracts (Sipeed commit `1d1dd5e9fd24f97e9bf4a4ed6838e04ea4e48ecc`):
 
@@ -191,7 +190,7 @@ rebuilds dependencies. MJPEG capture reuses the camera's compressed JPEG for the
 instead of decoding then re-encoding it, copies only the JPEG out of the capture
 buffer, and decodes pixels (with libjpeg-turbo, straight to RGBA) only while the
 viewer window is shown. Raw-format frames encode a JPEG only when the API asks for
-one. On this machine a real 1080p desktop frame decodes in about 5.2 ms. Camera
+one. Camera
 acquisition runs separately from decoding using a single latest-frame slot, so a
 slow decoder skips old frames
 instead of accumulating video latency. Keep-awake is skipped while a GUI mouse
@@ -240,35 +239,15 @@ unplug/replug behavior. Native camera reads are blocking and some drivers do not
 honor cancellation; shutdown waits up to 15 seconds and reports a timeout, then
 the runtime gets a two-second shutdown grace. Capture errors stop the service and
 clear the last frame. Serial writes have a 500 ms timeout. Cross-platform source
-paths exist, but only Linux has been built and tested here.
+paths exist, but only Linux has been built and tested.
 
-## Verification snapshot
+## Status
 
-Verified on Linux on 2026-11-05 without accessing the NanoKVM:
-
-- Unit tests and a service integration test pass with all features enabled.
-- Display-free builds/tests, full-feature builds, Clippy with warnings denied, and
-  formatting checks pass.
-- The live HTTP smoke test covers JPEG output, input requests, keep-awake,
-  invalid input, origin/Host rejection, hardware opt-in, and graceful shutdown.
-- Native Xephyr checks cover full/video-only rendering, the Minimal view button,
-  both directions of Ctrl+Alt+M, normal click-to-type and pointer-exit behavior,
-  opt-in cursor confinement and release, keep-awake, and window close. Subsequent
-  tray removal is covered by display-free lifecycle tests.
-- An `openat` trace of the full-feature mock smoke test contains no camera,
-  serial, HID or USB device opens.
-
-Windows/macOS builds remain unverified. Subsequent video-only testing on
-2026-11-06 identified an
-incomplete initial MJPEG frame followed by nine valid 1360x768 frames. Malformed
-frames are discarded without decoder panics; 120 consecutive failures stop capture.
-The mock test-pattern viewer is intentional, not a live capture.
-
-On 2026-11-06 the native chooser was exercised on the real device in Xephyr without
-a nested window manager: USB `/dev/ttyUSB0`, video index `2`, and 1920x1080 MJPEG
-connected at both 50 and 30 FPS. Changing FPS retained MJPEG and kept Connect
-enabled. A small relative mouse movement woke the target from its black idle
-screen, confirming serial delivery and live 1080p video. No login was attempted.
+- Tested on Linux with a real NanoKVM-USB: 1920x1080 MJPEG video and serial
+  mouse input. Keyboard delivery and Windows/macOS builds are not yet verified.
+- Malformed MJPEG frames are discarded without decoder panics; 120 consecutive
+  failures stop capture.
+- The mock backend's test-pattern video is intentional, not a live capture.
 
 ## License
 
